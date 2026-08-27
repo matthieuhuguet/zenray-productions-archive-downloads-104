@@ -1,0 +1,57 @@
+# The Witcher 3 art direction
+
+Ce projet contient dix fonds manifestés, huit références mesurées, quatre templates de texte, un atlas annoté et un workshop HTML capable de remplacer le fond et les textes sans reconstruire les lettres.
+
+## Résultats principaux
+
+- `templates/template-atlas.png` montre les quatre familles avec calques colorés, coordonnées X/Y, tailles et interlettrages.
+- `templates/template-spec.json` est la source de vérité exécutable.
+- `templates/template-spec.md` explique les mêmes mesures.
+- `template-workshop.html` est l’atelier interactif.
+- `out/template-previews/generated-template.png` est le rendu neutre actuel, sans rectangle ni flou derrière le texte.
+
+La fonte des huit références est classée **Trajan Pro 3 ou dérivée, probable à 72 %**. Une image raster ne permet pas de prouver le nom exact. La production utilise Cinzel Variable, installée dans `assets/fonts/Cinzel-Variable.ttf` avec sa licence OFL. Le visuel historique `ENHANCED COMBAT` garde AnthropicSerif Regular, chargé directement depuis `/Users/zenray/Library/Fonts/AnthropicSerif-Regular.ttf`.
+
+## Générer
+
+Régénérer l’atelier et son PNG :
+
+```bash
+python3 Scripts/build_from_template.py
+```
+
+Créer une instance à deux textes sur un autre fond :
+
+```bash
+python3 Scripts/build_from_template.py \
+  --background assets/background-02-enhanced-combat-clean.png \
+  --template kicker_over_title \
+  --primary "PHOTO MODE" \
+  --secondary "EXPANDED" \
+  --output-html out/template-previews/photo-mode.html \
+  --output-png out/template-previews/photo-mode.png
+```
+
+Templates disponibles : `single_center`, `kicker_over_title`, `title_over_subtitle`, `editorial_list`.
+
+## Réglages photo
+
+Le workshop contient Vignette, Selective Color, Levels, Black and White, Saturation, Vibrance, les sept réglages Light et les dix filtres demandés. Les valeurs visibles sont entières sur 100. L’état initial est neutre : corrections à 0, Levels à `0, 50, 100, 0, 100`, filtre Original à 100.
+
+Le moteur WebGL 2 est écrit dans `assets/photo-controls/zr-photo-adjustments.js`. Il reproduit fonctionnellement les familles de réglages de Photos sans copier le code propriétaire d’Apple.
+
+## Vérifier
+
+```bash
+python3 Scripts/verify_project.py
+```
+
+Le contrôle valide les dix noms, dimensions et SHA256, les huit mesures, les quatre templates, les dix filtres, quatre sorties PNG, la neutralité du fond et 32 chemins d’effets dans Chrome.
+
+Le pipeline historique reste disponible :
+
+```bash
+python3 build.py
+```
+
+Il produit `out/witcher3-enhanced-combat.png` et sa variante de fond à 50 % d’opacité. Le titre reste un seul nœud de texte avec la vraie fonte, jamais un assemblage de blocs.

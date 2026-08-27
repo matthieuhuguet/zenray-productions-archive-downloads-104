@@ -1,0 +1,22 @@
+{
+  "fonts": [
+    {
+      "family": "Cinzel",
+      "style": "Variable 400 to 900",
+      "role": "production substitute for the probable Trajan-derived reference face",
+      "file": "Cinzel-Variable.ttf",
+      "license_file": "OFL-Cinzel.txt",
+      "source": "https://github.com/google/fonts/tree/main/ofl/cinzel",
+      "sha256": "f4d83d34d1f6c741193e4acf4b3dff9531e5a67b6aa65228d00a7db72a4e0f34"
+    },
+    {
+      "family": "AnthropicSerif",
+      "style": "Regular",
+      "role": "historical single-title template",
+      "file": "/Users/zenray/Library/Fonts/AnthropicSerif-Regular.ttf",
+      "license_file": null,
+      "source": "local installed font",
+      "sha256": null
+    }
+  ]
+}

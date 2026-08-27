@@ -1,0 +1,196 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC_PATH = ROOT / "templates" / "template-spec.json"
+OUTPUT_PATH = ROOT / "templates" / "template-atlas.png"
+ASSETS = ROOT / "assets"
+INTER = Path("/Users/zenray/Library/Fonts/InterVariable.ttf")
+MONO = Path("/Users/zenray/Library/Fonts/AnthropicMono-Regular.ttf")
+
+ATLAS_SIZE = (3000, 2400)
+CANVAS_COLOR = "#101216"
+PANEL_COLOR = "#191c22"
+TEXT_COLOR = "#f3f5f7"
+MUTED_COLOR = "#aeb5c0"
+
+
+def font(path: Path, size: int) -> ImageFont.FreeTypeFont:
+    if not path.exists():
+        raise SystemExit(f"Police absente : {path}")
+    return ImageFont.truetype(str(path), size)
+
+
+def normalized(value: float, total: int) -> str:
+    return f"{value / total * 100:.2f}%"
+
+
+def box_label(box: list[int], canvas: tuple[int, int]) -> str:
+    x, y, width, height = box
+    return (
+        f"x {x} ({normalized(x, canvas[0])})  y {y} ({normalized(y, canvas[1])})  "
+        f"w {width}  h {height}"
+    )
+
+
+def fit_reference(image: Image.Image, frame: tuple[int, int, int, int]) -> tuple[Image.Image, float, int, int]:
+    x, y, width, height = frame
+    scale = min(width / image.width, height / image.height)
+    resized = image.resize((round(image.width * scale), round(image.height * scale)), Image.Resampling.LANCZOS)
+    offset_x = x + (width - resized.width) // 2
+    offset_y = y + (height - resized.height) // 2
+    return resized, scale, offset_x, offset_y
+
+
+def scaled_box(box: list[int], scale: float, offset_x: int, offset_y: int) -> tuple[int, int, int, int]:
+    x, y, width, height = box
+    return (
+        round(offset_x + x * scale),
+        round(offset_y + y * scale),
+        round(offset_x + (x + width) * scale),
+        round(offset_y + (y + height) * scale),
+    )
+
+
+def draw_box(
+    draw: ImageDraw.ImageDraw,
+    box: list[int],
+    scale: float,
+    offset_x: int,
+    offset_y: int,
+    color: str,
+    label: str,
+    label_font: ImageFont.FreeTypeFont,
+) -> None:
+    target = scaled_box(box, scale, offset_x, offset_y)
+    draw.rectangle(target, outline=color, width=6)
+    label_bbox = draw.textbbox((0, 0), label, font=label_font)
+    label_width = label_bbox[2] - label_bbox[0]
+    label_height = label_bbox[3] - label_bbox[1]
+    label_x = target[0]
+    label_y = max(offset_y, target[1] - label_height - 18)
+    draw.rounded_rectangle(
+        (label_x - 8, label_y - 7, label_x + label_width + 8, label_y + label_height + 9),
+        radius=8,
+        fill=color,
+    )
+    draw.text((label_x, label_y), label, font=label_font, fill="#0b0d10")
+
+
+def draw_panel(
+    atlas: Image.Image,
+    spec: dict,
+    panel: tuple[int, int, int, int],
+    template_id: str,
+    background_file: str,
+    measurement: dict,
+) -> None:
+    draw = ImageDraw.Draw(atlas)
+    x, y, width, height = panel
+    draw.rounded_rectangle((x, y, x + width, y + height), radius=28, fill=PANEL_COLOR)
+    heading_font = font(INTER, 38)
+    detail_font = font(MONO, 24)
+    tag_font = font(INTER, 20)
+    template = spec["templates"][template_id]
+    draw.text((x + 34, y + 28), template["label"], font=heading_font, fill=TEXT_COLOR)
+    draw.text((x + 34, y + 82), "Origine des coordonnées : coin supérieur gauche", font=detail_font, fill=MUTED_COLOR)
+
+    frame = (x + 34, y + 132, width - 68, 690)
+    reference_path = (ROOT / background_file).resolve() if background_file.startswith("out/") else ASSETS / background_file
+    reference = Image.open(reference_path).convert("RGB")
+    if reference.size != (3456, 2234):
+        normalized_reference = Image.new("RGB", (3456, 2234), "black")
+        normalized, _, normalized_x, normalized_y = fit_reference(reference, (0, 0, 3456, 2234))
+        normalized_reference.paste(normalized, (normalized_x, normalized_y))
+        reference = normalized_reference
+    resized, scale, offset_x, offset_y = fit_reference(reference, frame)
+    atlas.paste(resized, (offset_x, offset_y))
+
+    colors = spec["colors"]
+    if "primary" in measurement:
+        draw_box(draw, measurement["primary"]["bbox"], scale, offset_x, offset_y, colors["layer_primary"], "TEXTE PRINCIPAL", tag_font)
+    if "secondary" in measurement:
+        draw_box(draw, measurement["secondary"]["bbox"], scale, offset_x, offset_y, colors["layer_secondary"], "TEXTE SECONDAIRE", tag_font)
+    if "divider" in measurement:
+        draw_box(draw, measurement["divider"]["bbox"], scale, offset_x, offset_y, colors["layer_effect"], "SÉPARATEUR", tag_font)
+    if "editorial_list" in measurement:
+        draw_box(draw, measurement["editorial_list"]["bbox"], scale, offset_x, offset_y, colors["layer_editorial"], "LISTE", tag_font)
+
+    detail_y = y + 850
+    rows: list[tuple[str, str]] = []
+    if "primary" in measurement:
+        rows.append(("Principal", box_label(measurement["primary"]["bbox"], (3456, 2234))))
+    if "secondary" in measurement:
+        rows.append(("Secondaire", box_label(measurement["secondary"]["bbox"], (3456, 2234))))
+    if template_id == "single_center":
+        rows.append(("Fonte", "AnthropicSerif 86 px, interlettrage 22.35 px"))
+    elif template_id == "kicker_over_title":
+        rows.append(("Fonte", "Cinzel 52 px et 88 px, interlettrage 16 px et 24 px"))
+        rows.append(("Ancre", "x 1728 (50.00%), lignes de base y 1083 et 1183"))
+    elif template_id == "title_over_subtitle":
+        rows.append(("Fonte", "Cinzel 96 px et 52 px, interlettrage 27 px et 19 px"))
+        rows.append(("Ancre", "x 1728 (50.00%), lignes de base y 1151 et 1221"))
+    else:
+        rows.append(("Titre", "Cinzel 72 px, interlettrage 2 px, ancre x 676"))
+        rows.append(("Liste", "Cinzel 42 px, interlettrage 3 px, ligne 86 px"))
+
+    for index, (name, value) in enumerate(rows):
+        row_y = detail_y + index * 40
+        draw.text((x + 34, row_y), name.upper(), font=tag_font, fill=MUTED_COLOR)
+        draw.text((x + 220, row_y), value, font=detail_font, fill=TEXT_COLOR)
+
+
+def main() -> None:
+    spec = json.loads(SPEC_PATH.read_text())
+    atlas = Image.new("RGB", ATLAS_SIZE, CANVAS_COLOR)
+    draw = ImageDraw.Draw(atlas)
+    title_font = font(INTER, 66)
+    subtitle_font = font(INTER, 30)
+    legend_font = font(INTER, 25)
+    draw.text((90, 62), "THE WITCHER 3  /  ATLAS DE TEMPLATES", font=title_font, fill=TEXT_COLOR)
+    draw.text(
+        (90, 145),
+        "Mesures source 3456 × 2234 px. Les rectangles représentent l’encre visible, pas la boîte CSS.",
+        font=subtitle_font,
+        fill=MUTED_COLOR,
+    )
+
+    legend = [
+        (spec["colors"]["layer_background"], "Fond"),
+        (spec["colors"]["layer_primary"], "Texte principal"),
+        (spec["colors"]["layer_secondary"], "Texte secondaire"),
+        (spec["colors"]["layer_effect"], "Effet ou séparateur"),
+        (spec["colors"]["layer_editorial"], "Liste éditoriale"),
+    ]
+    legend_x = 90
+    for color, label in legend:
+        draw.rounded_rectangle((legend_x, 205, legend_x + 40, 245), radius=8, fill=color)
+        draw.text((legend_x + 54, 210), label, font=legend_font, fill=TEXT_COLOR)
+        legend_x += 330
+
+    measurements = {item["background_id"]: item for item in spec["reference_measurements"]}
+    panels = [
+        ((70, 290, 1400, 1000), "single_center", "out/template-previews/generated-template.png", {
+            "primary": {"bbox": spec["templates"]["single_center"]["primary"]["measured_bbox"]}
+        }),
+        ((1530, 290, 1400, 1000), "kicker_over_title", "background-03-improved-traversal-movement.png", measurements["background-03"]),
+        ((70, 1340, 1400, 1000), "title_over_subtitle", "background-09-free-upgrade.png", measurements["background-09"]),
+        ((1530, 1340, 1400, 1000), "editorial_list", "background-08-and-so-much-more.png", measurements["background-08"]),
+    ]
+    for panel, template_id, background_file, measurement in panels:
+        draw_panel(atlas, spec, panel, template_id, background_file, measurement)
+
+    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    atlas.save(OUTPUT_PATH, optimize=True)
+    if atlas.size != ATLAS_SIZE:
+        raise SystemExit("Mauvaise taille d’atlas")
+    print(OUTPUT_PATH)
+
+
+if __name__ == "__main__":
+    main()

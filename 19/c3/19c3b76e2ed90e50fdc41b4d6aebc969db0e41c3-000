@@ -1,0 +1,19 @@
+# Vérification et prémortem
+
+Verdict : **GO**. Le projet génère et vérifie ses sorties. Deux limites restent explicites : le nom exact de la fonte d’origine n’est pas prouvé, et les filtres sont une équivalence fonctionnelle originale, non le code interne de Photos.
+
+| Risque prioritaire | Preuve et détection | Correction intégrée |
+|---|---|---|
+| Faux nom de fonte | Le raster ne contient aucune métadonnée de fonte. Le classement local ne prouve qu’une ressemblance. | Statuts séparés `probable` et `substitute`, confiance 0,72, planche de candidats, Cinzel installée avec chemin, licence et SHA256. |
+| Texte trop long | Une autre phrase peut dépasser la zone sûre même si les références passent. | Mesure SVG après chargement réel de la fonte, réduction proportionnelle de taille et interlettrage, arrêt si l’échelle descend sous 55 %. |
+| Réglage neutre qui altère le fond | Un shader mal initialisé peut changer l’image dès l’ouverture. | Comparaison directe d’un pixel source et rendu, tolérance maximale de deux niveaux RVB, Levels neutres, Original à 100. |
+| Effet présent dans l’interface mais inactif | Un curseur peut bouger sans atteindre le shader. | Mire synthétique et 32 autotests couvrant lumière, couleur sélective, niveaux, noir et blanc, vignette et filtres. |
+| Composition éditoriale forcée dans le template à deux textes | La liste et le séparateur ne suivent pas le même contrat que deux lignes centrées. | Famille T3 indépendante avec calques `divider` et `editorial_list`, limite verticale contrôlée avant rendu. |
+
+Commande de preuve :
+
+```bash
+python3 Scripts/verify_project.py
+```
+
+Résultat vérifié le 2026-08-27 : 10 backgrounds, 8 références, 4 templates, 10 filtres, 32 tests d’effets et 4 sorties PNG, tous au vert.

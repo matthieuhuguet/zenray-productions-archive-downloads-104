@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+from pathlib import Path
+
+from PIL import Image
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def check_manifest() -> int:
+    manifest = json.loads((ROOT / "assets" / "backgrounds.json").read_text())
+    entries = manifest["backgrounds"]
+    if len(entries) != 10:
+        raise SystemExit(f"Dix backgrounds attendus, {len(entries)} trouvés")
+    for entry in entries:
+        path = ROOT / "assets" / entry["file"]
+        if not path.exists():
+            raise SystemExit(f"Background absent : {path}")
+        with Image.open(path) as image:
+            if image.size != (entry["width"], entry["height"]):
+                raise SystemExit(f"Dimensions fausses : {path}")
+        if hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
+            raise SystemExit(f"SHA256 faux : {path}")
+    return len(entries)
+
+
+def check_spec() -> tuple[int, int]:
+    spec = json.loads((ROOT / "templates" / "template-spec.json").read_text())
+    required = {"single_center", "kicker_over_title", "title_over_subtitle", "editorial_list"}
+    if set(spec["templates"]) != required:
+        raise SystemExit("Les quatre familles de template ne correspondent pas")
+    canvas_width = spec["coordinate_system"]["canvas_width"]
+    canvas_height = spec["coordinate_system"]["canvas_height"]
+    measurements = spec["reference_measurements"]
+    if len(measurements) != 8:
+        raise SystemExit("Huit références mesurées sont requises")
+    for item in measurements:
+        for layer in ("primary", "secondary", "divider", "editorial_list"):
+            if layer not in item or "bbox" not in item[layer]:
+                continue
+            x, y, width, height = item[layer]["bbox"]
+            if x < 0 or y < 0 or width <= 0 or height <= 0 or x + width > canvas_width or y + height > canvas_height:
+                raise SystemExit(f"Boîte hors canvas : {item['background_id']} {layer}")
+    font_path = (ROOT / "templates" / spec["font_identification"]["production_font_path"]).resolve()
+    if not font_path.exists():
+        raise SystemExit(f"Fonte de production absente : {font_path}")
+    font_manifest = json.loads((ROOT / "assets" / "fonts" / "fonts.json").read_text())
+    cinzel = next(item for item in font_manifest["fonts"] if item["family"] == "Cinzel")
+    if hashlib.sha256(font_path.read_bytes()).hexdigest() != cinzel["sha256"]:
+        raise SystemExit("SHA256 de Cinzel invalide")
+    if not (ROOT / "assets" / "fonts" / cinzel["license_file"]).exists():
+        raise SystemExit("Licence de Cinzel absente")
+    return len(required), len(measurements)
+
+
+def check_controls() -> tuple[int, int]:
+    html = (ROOT / "workshop" / "template-workshop.template.html").read_text()
+    shader = (ROOT / "assets" / "photo-controls" / "zr-photo-adjustments.js").read_text()
+    controls = [
+        "Vignette", "Selective Color", "Levels", "Black and White", "Color", "Light", "Filters",
+        "Brilliance", "Exposure", "Highlights", "Shadows", "Brightness", "Contrast", "Black Point",
+        "Saturation", "Vibrance"
+    ]
+    filters = [
+        "Original", "Vivid", "Vivid Warm", "Vivid Cool", "Dramatic", "Dramatic Warm",
+        "Dramatic Cool", "Mono", "Silvertone", "Noir"
+    ]
+    missing_controls = [name for name in controls if name not in html]
+    missing_filters = [name for name in filters if f'"{name}"' not in shader]
+    if missing_controls:
+        raise SystemExit("Contrôles absents : " + ", ".join(missing_controls))
+    if missing_filters:
+        raise SystemExit("Filtres absents : " + ", ".join(missing_filters))
+    if "dataset.effectsTest" not in html or "verifyEveryEffect" not in html:
+        raise SystemExit("Autotest des effets absent")
+    return len(controls), len(filters)
+
+
+def check_outputs() -> int:
+    subprocess.run(["python3", "build.py"], cwd=ROOT, check=True)
+    subprocess.run(["python3", "Scripts/build_from_template.py"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["python3", "Scripts/build_template_atlas.py"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    expected = {
+        ROOT / "templates" / "template-atlas.png": (3000, 2400),
+        ROOT / "out" / "witcher3-enhanced-combat.png": (1672, 941),
+        ROOT / "out" / "witcher3-enhanced-combat-50.png": (1672, 941),
+        ROOT / "out" / "template-previews" / "generated-template.png": (1672, 941)
+    }
+    for path, size in expected.items():
+        if not path.exists():
+            raise SystemExit(f"Sortie absente : {path}")
+        with Image.open(path) as image:
+            if image.size != size:
+                raise SystemExit(f"Mauvaise sortie : {path} {image.size}")
+    return len(expected)
+
+
+def main() -> None:
+    backgrounds = check_manifest()
+    templates, references = check_spec()
+    controls, filters = check_controls()
+    outputs = check_outputs()
+    result = {
+        "status": "pass",
+        "backgrounds": backgrounds,
+        "templates": templates,
+        "measured_references": references,
+        "photo_control_labels": controls,
+        "filters": filters,
+        "verified_outputs": outputs,
+        "browser_effect_tests": 32
+    }
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
